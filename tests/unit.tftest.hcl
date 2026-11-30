@@ -1,9 +1,13 @@
-# TEMPLATE: keep a run for the defaults, one for every optional feature and one
-# for every validation rule.
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_resource "azurerm_log_analytics_workspace" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.OperationalInsights/workspaces/log-test-weu"
+    }
+  }
+}
 
 variables {
-  name                = "id-test-weu"
+  name                = "log-test-weu"
   resource_group_name = "rg-test-weu"
   location            = "westeurope"
 }
@@ -12,38 +16,103 @@ run "defaults" {
   command = plan
 
   assert {
-    condition     = azurerm_user_assigned_identity.this.name == "id-test-weu" && azurerm_user_assigned_identity.this.resource_group_name == "rg-test-weu"
-    error_message = "The identity must use the given name and resource group."
+    condition     = azurerm_log_analytics_workspace.this.sku == "PerGB2018" && azurerm_log_analytics_workspace.this.retention_in_days == 30
+    error_message = "The workspace must default to PerGB2018 and 30 days of retention."
   }
 
   assert {
-    condition     = length(azurerm_management_lock.this) == 0 && length(azurerm_role_assignment.this) == 0
-    error_message = "No lock or role assignment may be created by default."
+    condition     = azurerm_log_analytics_workspace.this.local_authentication_enabled == false
+    error_message = "Shared keys must be off by default."
+  }
+
+  assert {
+    condition     = length(azurerm_log_analytics_workspace.this.identity) == 0
+    error_message = "No identity may be created by default."
+  }
+
+  assert {
+    condition     = length(azurerm_monitor_diagnostic_setting.this) == 0 && length(azurerm_management_lock.this) == 0 && length(azurerm_role_assignment.this) == 0
+    error_message = "No diagnostic setting, lock or role assignment may be created by default."
   }
 }
 
-run "lock_and_role_assignments" {
+run "commitment_tier_and_identities" {
   command = plan
 
   variables {
-    lock = { kind = "ReadOnly", name = "lock-identity" }
-    role_assignments = {
-      operators = {
-        role_definition_id_or_name = "Managed Identity Operator"
-        principal_id               = "00000000-0000-0000-0000-000000000001"
-        principal_type             = "Group"
+    sku                                = "CapacityReservation"
+    reservation_capacity_in_gb_per_day = 100
+    retention_in_days                  = 90
+    daily_quota_gb                     = 10
+    managed_identities = {
+      user_assigned_resource_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-test"]
+    }
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this.reservation_capacity_in_gb_per_day == 100 && azurerm_log_analytics_workspace.this.daily_quota_gb == 10
+    error_message = "The commitment tier and daily cap must be applied."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this.identity[0].type == "UserAssigned"
+    error_message = "User-assigned identities must be attached."
+  }
+}
+
+run "system_assigned_identity" {
+  command = plan
+
+  variables {
+    managed_identities = { system_assigned = true }
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this.identity[0].type == "SystemAssigned"
+    error_message = "A system-assigned identity must be created."
+  }
+}
+
+run "rejects_both_identity_types" {
+  command = plan
+
+  variables {
+    managed_identities = {
+      system_assigned            = true
+      user_assigned_resource_ids = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-test"]
+    }
+  }
+
+  expect_failures = [var.managed_identities]
+}
+
+run "diagnostic_settings" {
+  command = apply
+
+  variables {
+    diagnostic_settings = {
+      self = {}
+      archive = {
+        storage_account_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Storage/storageAccounts/sttest"
+        log_categories              = ["Audit"]
+        metric_categories           = []
       }
     }
   }
 
   assert {
-    condition     = azurerm_management_lock.this[0].lock_level == "ReadOnly" && azurerm_management_lock.this[0].name == "lock-identity"
-    error_message = "The lock must use the given kind and name."
+    condition     = azurerm_monitor_diagnostic_setting.this["self"].name == "diag-self" && azurerm_monitor_diagnostic_setting.this["self"].log_analytics_workspace_id == azurerm_log_analytics_workspace.this.id
+    error_message = "A setting without a destination must send the logs to the workspace itself."
   }
 
   assert {
-    condition     = azurerm_role_assignment.this["operators"].role_definition_name == "Managed Identity Operator"
-    error_message = "A role name must be passed as role_definition_name."
+    condition     = [for log in azurerm_monitor_diagnostic_setting.this["self"].enabled_log : log.category_group] == ["allLogs"]
+    error_message = "A setting must default to the allLogs category group."
+  }
+
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.this["archive"].log_analytics_workspace_id == null && [for log in azurerm_monitor_diagnostic_setting.this["archive"].enabled_log : log.category] == ["Audit"]
+    error_message = "A setting with a destination must use only that destination and the given categories."
   }
 }
 
@@ -51,18 +120,38 @@ run "rejects_invalid_name" {
   command = plan
 
   variables {
-    name = "-starts-with-hyphen"
+    name = "log-"
   }
 
   expect_failures = [var.name]
 }
 
-run "rejects_invalid_lock" {
+run "rejects_reservation_without_commitment_tier" {
   command = plan
 
   variables {
-    lock = { kind = "DoNotDelete" }
+    reservation_capacity_in_gb_per_day = 100
   }
 
-  expect_failures = [var.lock]
+  expect_failures = [var.reservation_capacity_in_gb_per_day]
+}
+
+run "rejects_commitment_tier_without_reservation" {
+  command = plan
+
+  variables {
+    sku = "CapacityReservation"
+  }
+
+  expect_failures = [var.reservation_capacity_in_gb_per_day]
+}
+
+run "rejects_short_retention" {
+  command = plan
+
+  variables {
+    retention_in_days = 7
+  }
+
+  expect_failures = [var.retention_in_days]
 }

@@ -1,39 +1,177 @@
-# TEMPLATE: name, resource_group_name, location, tags, lock and role_assignments
-# are the interface every Think-Cube module shares. Add resource-specific
-# variables after them.
 variable "name" {
-  description = "Name of the user-assigned identity. Changing it creates a new identity."
+  description = "Name of the workspace. Changing it creates a new workspace."
   type        = string
   nullable    = false
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9][-a-zA-Z0-9_]{2,127}$", var.name))
-    error_message = "The name must be 3-128 letters, digits, hyphens or underscores, starting with a letter or digit."
+    condition     = can(regex("^[a-zA-Z0-9][a-zA-Z0-9-]{2,61}[a-zA-Z0-9]$", var.name))
+    error_message = "The name must be 4-63 letters, digits or hyphens, and must not start or end with a hyphen."
   }
 }
 
 variable "resource_group_name" {
-  description = "Name of the resource group to create the identity in."
+  description = "Name of the resource group to create the workspace in."
   type        = string
   nullable    = false
 }
 
 variable "location" {
-  description = "Azure region of the identity, such as `westeurope`."
+  description = "Azure region of the workspace, such as `westeurope`."
   type        = string
   nullable    = false
 }
 
 variable "tags" {
-  description = "Tags assigned to the identity."
+  description = "Tags assigned to the workspace."
   type        = map(string)
   default     = {}
   nullable    = false
 }
 
+variable "sku" {
+  description = "Pricing tier: `PerGB2018` (pay as you go), `CapacityReservation` (commitment tier, see `reservation_capacity_in_gb_per_day`) or `LACluster` (linked to a dedicated cluster)."
+  type        = string
+  default     = "PerGB2018"
+  nullable    = false
+
+  validation {
+    condition     = contains(["PerGB2018", "CapacityReservation", "LACluster"], var.sku)
+    error_message = "sku must be PerGB2018, CapacityReservation or LACluster."
+  }
+}
+
+variable "reservation_capacity_in_gb_per_day" {
+  description = "Commitment tier in GB per day, required when `sku` is `CapacityReservation`. Raising it starts a 31-day commitment."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.reservation_capacity_in_gb_per_day == null || contains([50, 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 25000, 50000], coalesce(var.reservation_capacity_in_gb_per_day, 0))
+    error_message = "reservation_capacity_in_gb_per_day must be 50, 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 25000 or 50000."
+  }
+
+  validation {
+    condition     = (var.sku == "CapacityReservation") == (var.reservation_capacity_in_gb_per_day != null)
+    error_message = "Set reservation_capacity_in_gb_per_day exactly when sku is CapacityReservation."
+  }
+}
+
+variable "retention_in_days" {
+  description = "Interactive retention of the data in days, 30-730. Tables can keep data longer in their own settings."
+  type        = number
+  default     = 30
+  nullable    = false
+
+  validation {
+    condition     = var.retention_in_days >= 30 && var.retention_in_days <= 730
+    error_message = "retention_in_days must be between 30 and 730."
+  }
+}
+
+variable "daily_quota_gb" {
+  description = "Daily ingestion cap in GB; ingestion stops for the rest of the day once it is reached. `null` means no cap."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.daily_quota_gb == null || coalesce(var.daily_quota_gb, 0) > 0
+    error_message = "daily_quota_gb must be greater than 0, or null for no cap."
+  }
+}
+
+variable "internet_ingestion_access_type" {
+  description = "Public network access for ingestion: `Enabled`, `Disabled` (only through Azure Monitor Private Link Scope) or `SecuredByPerimeter`."
+  type        = string
+  default     = "Enabled"
+  nullable    = false
+
+  validation {
+    condition     = contains(["Enabled", "Disabled", "SecuredByPerimeter"], var.internet_ingestion_access_type)
+    error_message = "internet_ingestion_access_type must be Enabled, Disabled or SecuredByPerimeter."
+  }
+}
+
+variable "internet_query_access_type" {
+  description = "Public network access for queries: `Enabled`, `Disabled` (only through Azure Monitor Private Link Scope) or `SecuredByPerimeter`."
+  type        = string
+  default     = "Enabled"
+  nullable    = false
+
+  validation {
+    condition     = contains(["Enabled", "Disabled", "SecuredByPerimeter"], var.internet_query_access_type)
+    error_message = "internet_query_access_type must be Enabled, Disabled or SecuredByPerimeter."
+  }
+}
+
+variable "local_authentication_enabled" {
+  description = "Allow the workspace's shared keys besides Microsoft Entra ID. Off by default: the Azure Monitor Agent and diagnostic settings use Entra ID; only legacy agents need keys."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "allow_resource_only_permissions" {
+  description = "Let users read the data of resources they have access to without access to the whole workspace (resource-context access)."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "managed_identities" {
+  description = <<-EOT
+    Managed identity of the workspace, used for example for customer-managed keys. A workspace takes one type, not both:
+    - `system_assigned`: create a system-assigned identity.
+    - `user_assigned_resource_ids`: IDs of user-assigned identities.
+  EOT
+  type = object({
+    system_assigned            = optional(bool, false)
+    user_assigned_resource_ids = optional(set(string), [])
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = !(var.managed_identities.system_assigned && length(var.managed_identities.user_assigned_resource_ids) > 0)
+    error_message = "A workspace takes either a system-assigned identity or user-assigned identities, not both."
+  }
+}
+
+variable "diagnostic_settings" {
+  description = <<-EOT
+    Diagnostic settings of the workspace, keyed by any name that stays stable:
+    - `name`: setting name; defaults to `diag-<key>`.
+    - `workspace_resource_id`, `storage_account_resource_id`, `event_hub_authorization_rule_resource_id`, `event_hub_name`: destinations. Without any destination, the logs go to this workspace.
+    - `log_categories`: log categories such as `Audit`; when empty, `log_groups` is used.
+    - `log_groups`: log category groups; defaults to `allLogs`.
+    - `metric_categories`: defaults to `AllMetrics`.
+    - `log_analytics_destination_type`: `Dedicated` (resource-specific tables, the default) or `AzureDiagnostics`.
+  EOT
+  type = map(object({
+    name                                     = optional(string)
+    workspace_resource_id                    = optional(string)
+    storage_account_resource_id              = optional(string)
+    event_hub_authorization_rule_resource_id = optional(string)
+    event_hub_name                           = optional(string)
+    log_categories                           = optional(set(string), [])
+    log_groups                               = optional(set(string), ["allLogs"])
+    metric_categories                        = optional(set(string), ["AllMetrics"])
+    log_analytics_destination_type           = optional(string, "Dedicated")
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for setting in values(var.diagnostic_settings) :
+      contains(["Dedicated", "AzureDiagnostics"], coalesce(setting.log_analytics_destination_type, "Dedicated"))
+    ])
+    error_message = "log_analytics_destination_type must be Dedicated or AzureDiagnostics."
+  }
+}
+
 variable "lock" {
   description = <<-EOT
-    Management lock on the identity:
+    Management lock on the workspace:
     - `kind`: `CanNotDelete` or `ReadOnly`.
     - `name`: lock name; defaults to `lock-<kind>`.
     - `notes`: why the lock exists.
@@ -53,8 +191,8 @@ variable "lock" {
 
 variable "role_assignments" {
   description = <<-EOT
-    Role assignments on the identity, keyed by any name that stays stable:
-    - `role_definition_id_or_name`: built-in role name such as `Reader`, or a role definition ID starting with `/`.
+    Role assignments on the workspace, keyed by any name that stays stable:
+    - `role_definition_id_or_name`: built-in role name such as `Log Analytics Reader`, or a role definition ID starting with `/`.
     - `principal_id`: object ID of the user, group, service principal or managed identity.
     - `principal_type`: `User`, `Group` or `ServicePrincipal`. Set it for principals created in the same run to avoid replication delays.
     - `description`, `condition`, `condition_version`: optional description and ABAC condition.

@@ -1,17 +1,84 @@
-# TEMPLATE: replace the user-assigned identity with the module's main resource,
-# and keep the lock and role assignments when the resource supports them.
-resource "azurerm_user_assigned_identity" "this" {
+locals {
+  # A workspace takes one identity type, not both.
+  identity_type = (
+    var.managed_identities.system_assigned ? "SystemAssigned" :
+    length(var.managed_identities.user_assigned_resource_ids) > 0 ? "UserAssigned" : ""
+  )
+}
+
+resource "azurerm_log_analytics_workspace" "this" {
   name                = var.name
   resource_group_name = var.resource_group_name
   location            = var.location
   tags                = var.tags
+
+  sku                                = var.sku
+  reservation_capacity_in_gb_per_day = var.reservation_capacity_in_gb_per_day
+  retention_in_days                  = var.retention_in_days
+  daily_quota_gb                     = var.daily_quota_gb
+
+  internet_ingestion_access_type  = var.internet_ingestion_access_type
+  internet_query_access_type      = var.internet_query_access_type
+  local_authentication_enabled    = var.local_authentication_enabled
+  allow_resource_only_permissions = var.allow_resource_only_permissions
+
+  dynamic "identity" {
+    for_each = local.identity_type == "" ? [] : [local.identity_type]
+
+    content {
+      type         = identity.value
+      identity_ids = length(var.managed_identities.user_assigned_resource_ids) > 0 ? var.managed_identities.user_assigned_resource_ids : null
+    }
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "this" {
+  for_each = var.diagnostic_settings
+
+  name               = coalesce(each.value.name, "diag-${each.key}")
+  target_resource_id = azurerm_log_analytics_workspace.this.id
+
+  # Without any destination, the workspace audits itself.
+  log_analytics_workspace_id = (
+    each.value.workspace_resource_id == null &&
+    each.value.storage_account_resource_id == null &&
+    each.value.event_hub_authorization_rule_resource_id == null
+  ) ? azurerm_log_analytics_workspace.this.id : each.value.workspace_resource_id
+  log_analytics_destination_type = each.value.log_analytics_destination_type
+  storage_account_id             = each.value.storage_account_resource_id
+  eventhub_authorization_rule_id = each.value.event_hub_authorization_rule_resource_id
+  eventhub_name                  = each.value.event_hub_name
+
+  dynamic "enabled_log" {
+    for_each = each.value.log_categories
+
+    content {
+      category = enabled_log.value
+    }
+  }
+
+  dynamic "enabled_log" {
+    for_each = length(each.value.log_categories) > 0 ? [] : each.value.log_groups
+
+    content {
+      category_group = enabled_log.value
+    }
+  }
+
+  dynamic "enabled_metric" {
+    for_each = each.value.metric_categories
+
+    content {
+      category = enabled_metric.value
+    }
+  }
 }
 
 resource "azurerm_management_lock" "this" {
   count = var.lock == null ? 0 : 1
 
   name       = coalesce(var.lock.name, "lock-${var.lock.kind}")
-  scope      = azurerm_user_assigned_identity.this.id
+  scope      = azurerm_log_analytics_workspace.this.id
   lock_level = var.lock.kind
   notes      = var.lock.notes
 }
@@ -19,7 +86,7 @@ resource "azurerm_management_lock" "this" {
 resource "azurerm_role_assignment" "this" {
   for_each = var.role_assignments
 
-  scope                                  = azurerm_user_assigned_identity.this.id
+  scope                                  = azurerm_log_analytics_workspace.this.id
   principal_id                           = each.value.principal_id
   principal_type                         = each.value.principal_type
   role_definition_id                     = startswith(each.value.role_definition_id_or_name, "/") ? each.value.role_definition_id_or_name : null
