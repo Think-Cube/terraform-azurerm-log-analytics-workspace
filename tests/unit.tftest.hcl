@@ -116,6 +116,80 @@ run "diagnostic_settings" {
   }
 }
 
+run "tables_and_data_export" {
+  command = plan
+
+  variables {
+    tables = {
+      ContainerLogV2 = { plan = "Basic", total_retention_in_days = 90 }
+      SecurityEvent  = { retention_in_days = 90, total_retention_in_days = 2556 }
+    }
+    data_export_rules = {
+      siem = {
+        destination_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.EventHub/namespaces/evhns-test"
+        table_names             = ["SecurityEvent"]
+      }
+    }
+    data_collection_rule_id                 = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Insights/dataCollectionRules/dcr-test"
+    immediate_data_purge_on_30_days_enabled = true
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace_table.this["ContainerLogV2"].plan == "Basic" && azurerm_log_analytics_workspace_table.this["ContainerLogV2"].retention_in_days == null
+    error_message = "A Basic table must keep its fixed retention."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace_table.this["SecurityEvent"].plan == "Analytics" && azurerm_log_analytics_workspace_table.this["SecurityEvent"].total_retention_in_days == 2556
+    error_message = "Table plans and retention must be applied."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_data_export_rule.this["siem"].name == "siem" && azurerm_log_analytics_data_export_rule.this["siem"].enabled
+    error_message = "A data export rule must be named after its key and enabled by default."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_workspace.this.immediate_data_purge_on_30_days_enabled == true && azurerm_log_analytics_workspace.this.data_collection_rule_id != null
+    error_message = "The purge and data collection rule settings must be applied."
+  }
+}
+
+run "rejects_retention_on_basic_table" {
+  command = plan
+
+  variables {
+    tables = {
+      ContainerLogV2 = { plan = "Basic", retention_in_days = 30 }
+    }
+  }
+
+  expect_failures = [var.tables]
+}
+
+run "rejects_invalid_total_retention" {
+  command = plan
+
+  variables {
+    tables = {
+      SecurityEvent = { total_retention_in_days = 1000 }
+    }
+  }
+
+  expect_failures = [var.tables]
+}
+
+run "rejects_purge_with_longer_retention" {
+  command = plan
+
+  variables {
+    retention_in_days                       = 90
+    immediate_data_purge_on_30_days_enabled = true
+  }
+
+  expect_failures = [var.immediate_data_purge_on_30_days_enabled]
+}
+
 run "rejects_invalid_name" {
   command = plan
 

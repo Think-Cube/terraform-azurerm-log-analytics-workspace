@@ -23,7 +23,8 @@ module "resource_group" {
 }
 
 # A central workspace for a production environment: longer retention, a daily
-# cap against runaway ingestion, its own audit log and read access for operators.
+# cap against runaway ingestion, cheaper container logs, seven years of security
+# events, its own audit log and read access for operators.
 module "log_analytics_workspace" {
   # Outside this repository:
   # source = "git::https://github.com/Think-Cube/terraform-azurerm-log-analytics-workspace.git?ref=v1.0.0"
@@ -35,6 +36,11 @@ module "log_analytics_workspace" {
 
   retention_in_days = 90
   daily_quota_gb    = 20
+
+  tables = {
+    ContainerLogV2 = { plan = "Basic" }
+    SecurityEvent  = { total_retention_in_days = 2556 }
+  }
 
   diagnostic_settings = {
     audit = {

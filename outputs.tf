@@ -24,6 +24,16 @@ output "resource" {
   sensitive   = true
 }
 
+output "table_ids" {
+  description = "IDs of the configured tables, by table name."
+  value       = { for key, table in azurerm_log_analytics_workspace_table.this : key => table.id }
+}
+
+output "data_export_rule_ids" {
+  description = "IDs of the data export rules, by the keys of `data_export_rules`."
+  value       = { for key, rule in azurerm_log_analytics_data_export_rule.this : key => rule.id }
+}
+
 output "role_assignment_ids" {
   description = "IDs of the role assignments, by the keys of `role_assignments`."
   value       = { for key, assignment in azurerm_role_assignment.this : key => assignment.id }

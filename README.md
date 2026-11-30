@@ -44,10 +44,23 @@ A diagnostic setting without a destination sends the workspace's own logs to its
   }
 ```
 
+### Tables and data export
+
+Per-table settings are the main cost control in larger environments. The Basic plan makes high-volume logs cheaper to ingest, and long-term retention keeps data for up to 12 years at archive prices:
+
+```hcl
+  tables = {
+    ContainerLogV2 = { plan = "Basic" }
+    SecurityEvent  = { total_retention_in_days = 2556 }
+  }
+```
+
+`data_export_rules` continuously copy tables to a storage account or event hub, for example for a SIEM. Private access through an Azure Monitor Private Link Scope and Microsoft Sentinel are separate resources and belong in their own modules.
+
 More in [examples](examples):
 
 - [basic](examples/basic): a workspace with the defaults.
-- [complete](examples/complete): a production workspace with longer retention, a daily cap, its audit log, a lock and a role assignment.
+- [complete](examples/complete): a production workspace with longer retention, a daily cap, per-table settings, its audit log, a lock and a role assignment.
 
 ## Development
 
@@ -80,7 +93,9 @@ Pull requests also run TFLint with the azurerm ruleset, a Trivy misconfiguration
 
 | Name | Type |
 | ---- | ---- |
+| [azurerm_log_analytics_data_export_rule.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/log_analytics_data_export_rule) | resource |
 | [azurerm_log_analytics_workspace.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/log_analytics_workspace) | resource |
+| [azurerm_log_analytics_workspace_table.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/log_analytics_workspace_table) | resource |
 | [azurerm_management_lock.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/management_lock) | resource |
 | [azurerm_monitor_diagnostic_setting.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/monitor_diagnostic_setting) | resource |
 | [azurerm_role_assignment.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/role_assignment) | resource |
@@ -93,8 +108,12 @@ Pull requests also run TFLint with the azurerm ruleset, a Trivy misconfiguration
 | name | Name of the workspace. Changing it creates a new workspace. | `string` | n/a | yes |
 | resource_group_name | Name of the resource group to create the workspace in. | `string` | n/a | yes |
 | allow_resource_only_permissions | Let users read the data of resources they have access to without access to the whole workspace (resource-context access). | `bool` | `true` | no |
+| cmk_for_query_forced | Require saved queries and query results to be kept in a linked storage account with customer-managed keys. | `bool` | `null` | no |
 | daily_quota_gb | Daily ingestion cap in GB; ingestion stops for the rest of the day once it is reached. `null` means no cap. | `number` | `null` | no |
+| data_collection_rule_id | ID of the workspace transformation data collection rule, which filters or transforms data that no other rule handles. | `string` | `null` | no |
+| data_export_rules | Continuous export of tables to a storage account or event hub, keyed by any name that stays stable:<br/>- `name`: rule name; defaults to the key.<br/>- `destination_resource_id`: ID of a storage account, an event hub namespace (one event hub per table is created) or an event hub.<br/>- `table_names`: tables to export, such as `SecurityEvent`.<br/>- `enabled`: defaults to `true`. | <pre>map(object({<br/>    name                    = optional(string)<br/>    destination_resource_id = string<br/>    table_names             = set(string)<br/>    enabled                 = optional(bool, true)<br/>  }))</pre> | `{}` | no |
 | diagnostic_settings | Diagnostic settings of the workspace, keyed by any name that stays stable:<br/>- `name`: setting name; defaults to `diag-<key>`.<br/>- `workspace_resource_id`, `storage_account_resource_id`, `event_hub_authorization_rule_resource_id`, `event_hub_name`: destinations. Without any destination, the logs go to this workspace.<br/>- `log_categories`: log categories such as `Audit`; when empty, `log_groups` is used.<br/>- `log_groups`: log category groups; defaults to `allLogs`.<br/>- `metric_categories`: defaults to `AllMetrics`.<br/>- `log_analytics_destination_type`: `Dedicated` (resource-specific tables, the default) or `AzureDiagnostics`. | <pre>map(object({<br/>    name                                     = optional(string)<br/>    workspace_resource_id                    = optional(string)<br/>    storage_account_resource_id              = optional(string)<br/>    event_hub_authorization_rule_resource_id = optional(string)<br/>    event_hub_name                           = optional(string)<br/>    log_categories                           = optional(set(string), [])<br/>    log_groups                               = optional(set(string), ["allLogs"])<br/>    metric_categories                        = optional(set(string), ["AllMetrics"])<br/>    log_analytics_destination_type           = optional(string, "Dedicated")<br/>  }))</pre> | `{}` | no |
+| immediate_data_purge_on_30_days_enabled | Purge data immediately after 30 days instead of keeping it until it is removed in the background. Only with the default 30-day retention. | `bool` | `null` | no |
 | internet_ingestion_access_type | Public network access for ingestion: `Enabled`, `Disabled` (only through Azure Monitor Private Link Scope) or `SecuredByPerimeter`. | `string` | `"Enabled"` | no |
 | internet_query_access_type | Public network access for queries: `Enabled`, `Disabled` (only through Azure Monitor Private Link Scope) or `SecuredByPerimeter`. | `string` | `"Enabled"` | no |
 | local_authentication_enabled | Allow the workspace's shared keys besides Microsoft Entra ID. Off by default: the Azure Monitor Agent and diagnostic settings use Entra ID; only legacy agents need keys. | `bool` | `false` | no |
@@ -104,17 +123,20 @@ Pull requests also run TFLint with the azurerm ruleset, a Trivy misconfiguration
 | retention_in_days | Interactive retention of the data in days, 30-730. Tables can keep data longer in their own settings. | `number` | `30` | no |
 | role_assignments | Role assignments on the workspace, keyed by any name that stays stable:<br/>- `role_definition_id_or_name`: built-in role name such as `Log Analytics Reader`, or a role definition ID starting with `/`.<br/>- `principal_id`: object ID of the user, group, service principal or managed identity.<br/>- `principal_type`: `User`, `Group` or `ServicePrincipal`. Set it for principals created in the same run to avoid replication delays.<br/>- `description`, `condition`, `condition_version`: optional description and ABAC condition.<br/>- `skip_service_principal_aad_check`: skip the Entra ID check for a service principal created in the same run.<br/>- `delegated_managed_identity_resource_id`: managed identity for cross-tenant scenarios. | <pre>map(object({<br/>    role_definition_id_or_name             = string<br/>    principal_id                           = string<br/>    principal_type                         = optional(string)<br/>    description                            = optional(string)<br/>    condition                              = optional(string)<br/>    condition_version                      = optional(string)<br/>    skip_service_principal_aad_check       = optional(bool, false)<br/>    delegated_managed_identity_resource_id = optional(string)<br/>  }))</pre> | `{}` | no |
 | sku | Pricing tier: `PerGB2018` (pay as you go), `CapacityReservation` (commitment tier, see `reservation_capacity_in_gb_per_day`) or `LACluster` (linked to a dedicated cluster). | `string` | `"PerGB2018"` | no |
+| tables | Settings of individual tables, keyed by table name such as `ContainerLogV2`. Removing a table here reverts it to the workspace retention:<br/>- `plan`: `Analytics` (default) or `Basic`, cheaper ingestion with limited queries for supported tables.<br/>- `retention_in_days`: interactive retention, 4-730 days; Basic tables have a fixed retention, so leave it unset.<br/>- `total_retention_in_days`: interactive plus long-term retention, 4-730 days, or a whole number of years up to 12 (1095, 1460, ... 4383). | <pre>map(object({<br/>    plan                    = optional(string, "Analytics")<br/>    retention_in_days       = optional(number)<br/>    total_retention_in_days = optional(number)<br/>  }))</pre> | `{}` | no |
 | tags | Tags assigned to the workspace. | `map(string)` | `{}` | no |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
+| data_export_rule_ids | IDs of the data export rules, by the keys of `data_export_rules`. |
 | id | Resource ID of the workspace, for diagnostic settings of other resources. |
 | name | Name of the workspace. |
 | principal_id | Object ID of the system-assigned identity, or null without one. |
 | resource | The whole `azurerm_log_analytics_workspace` resource. Sensitive, because it includes the shared keys. |
 | role_assignment_ids | IDs of the role assignments, by the keys of `role_assignments`. |
+| table_ids | IDs of the configured tables, by table name. |
 | workspace_id | Workspace (customer) ID, the GUID that agents and queries use. |
 <!-- END_TF_DOCS -->
 

@@ -117,6 +117,89 @@ variable "allow_resource_only_permissions" {
   nullable    = false
 }
 
+variable "cmk_for_query_forced" {
+  description = "Require saved queries and query results to be kept in a linked storage account with customer-managed keys."
+  type        = bool
+  default     = null
+}
+
+variable "data_collection_rule_id" {
+  description = "ID of the workspace transformation data collection rule, which filters or transforms data that no other rule handles."
+  type        = string
+  default     = null
+}
+
+variable "immediate_data_purge_on_30_days_enabled" {
+  description = "Purge data immediately after 30 days instead of keeping it until it is removed in the background. Only with the default 30-day retention."
+  type        = bool
+  default     = null
+
+  validation {
+    condition     = var.immediate_data_purge_on_30_days_enabled != true || var.retention_in_days == 30
+    error_message = "immediate_data_purge_on_30_days_enabled needs retention_in_days of 30."
+  }
+}
+
+variable "tables" {
+  description = <<-EOT
+    Settings of individual tables, keyed by table name such as `ContainerLogV2`. Removing a table here reverts it to the workspace retention:
+    - `plan`: `Analytics` (default) or `Basic`, cheaper ingestion with limited queries for supported tables.
+    - `retention_in_days`: interactive retention, 4-730 days; Basic tables have a fixed retention, so leave it unset.
+    - `total_retention_in_days`: interactive plus long-term retention, 4-730 days, or a whole number of years up to 12 (1095, 1460, ... 4383).
+  EOT
+  type = map(object({
+    plan                    = optional(string, "Analytics")
+    retention_in_days       = optional(number)
+    total_retention_in_days = optional(number)
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = alltrue([for table in values(var.tables) : contains(["Analytics", "Basic"], coalesce(table.plan, "Analytics"))])
+    error_message = "A table plan must be Analytics or Basic."
+  }
+
+  validation {
+    condition = alltrue([
+      for table in values(var.tables) :
+      table.retention_in_days == null || (coalesce(table.plan, "Analytics") == "Analytics" && coalesce(table.retention_in_days, 0) >= 4 && coalesce(table.retention_in_days, 0) <= 730)
+    ])
+    error_message = "A table's retention_in_days must be 4-730, and must be unset for Basic tables."
+  }
+
+  validation {
+    condition = alltrue([
+      for table in values(var.tables) :
+      table.total_retention_in_days == null || (coalesce(table.total_retention_in_days, 0) >= 4 && coalesce(table.total_retention_in_days, 0) <= 730) || contains([1095, 1460, 1826, 2191, 2556, 2922, 3288, 3653, 4018, 4383], coalesce(table.total_retention_in_days, 0))
+    ])
+    error_message = "A table's total_retention_in_days must be 4-730, or 1095, 1460, 1826, 2191, 2556, 2922, 3288, 3653, 4018 or 4383."
+  }
+}
+
+variable "data_export_rules" {
+  description = <<-EOT
+    Continuous export of tables to a storage account or event hub, keyed by any name that stays stable:
+    - `name`: rule name; defaults to the key.
+    - `destination_resource_id`: ID of a storage account, an event hub namespace (one event hub per table is created) or an event hub.
+    - `table_names`: tables to export, such as `SecurityEvent`.
+    - `enabled`: defaults to `true`.
+  EOT
+  type = map(object({
+    name                    = optional(string)
+    destination_resource_id = string
+    table_names             = set(string)
+    enabled                 = optional(bool, true)
+  }))
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = alltrue([for rule in values(var.data_export_rules) : length(rule.table_names) > 0])
+    error_message = "Every data export rule needs at least one table."
+  }
+}
+
 variable "managed_identities" {
   description = <<-EOT
     Managed identity of the workspace, used for example for customer-managed keys. A workspace takes one type, not both:

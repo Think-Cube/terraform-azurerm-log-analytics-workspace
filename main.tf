@@ -22,6 +22,10 @@ resource "azurerm_log_analytics_workspace" "this" {
   local_authentication_enabled    = var.local_authentication_enabled
   allow_resource_only_permissions = var.allow_resource_only_permissions
 
+  cmk_for_query_forced                    = var.cmk_for_query_forced
+  data_collection_rule_id                 = var.data_collection_rule_id
+  immediate_data_purge_on_30_days_enabled = var.immediate_data_purge_on_30_days_enabled
+
   dynamic "identity" {
     for_each = local.identity_type == "" ? [] : [local.identity_type]
 
@@ -30,6 +34,27 @@ resource "azurerm_log_analytics_workspace" "this" {
       identity_ids = length(var.managed_identities.user_assigned_resource_ids) > 0 ? var.managed_identities.user_assigned_resource_ids : null
     }
   }
+}
+
+resource "azurerm_log_analytics_workspace_table" "this" {
+  for_each = var.tables
+
+  name                    = each.key
+  workspace_id            = azurerm_log_analytics_workspace.this.id
+  plan                    = each.value.plan
+  retention_in_days       = each.value.retention_in_days
+  total_retention_in_days = each.value.total_retention_in_days
+}
+
+resource "azurerm_log_analytics_data_export_rule" "this" {
+  for_each = var.data_export_rules
+
+  name                    = coalesce(each.value.name, each.key)
+  resource_group_name     = var.resource_group_name
+  workspace_resource_id   = azurerm_log_analytics_workspace.this.id
+  destination_resource_id = each.value.destination_resource_id
+  table_names             = each.value.table_names
+  enabled                 = each.value.enabled
 }
 
 resource "azurerm_monitor_diagnostic_setting" "this" {
