@@ -1,28 +1,37 @@
-# TEMPLATE: always output id, name and the whole resource; add outputs that
-# callers commonly need, such as principal_id here.
 output "id" {
-  description = "ID of the identity."
-  value       = azurerm_user_assigned_identity.this.id
+  description = "Resource ID of the workspace, for diagnostic settings of other resources."
+  value       = azurerm_log_analytics_workspace.this.id
 }
 
 output "name" {
-  description = "Name of the identity."
-  value       = azurerm_user_assigned_identity.this.name
+  description = "Name of the workspace."
+  value       = azurerm_log_analytics_workspace.this.name
+}
+
+output "workspace_id" {
+  description = "Workspace (customer) ID, the GUID that agents and queries use."
+  value       = azurerm_log_analytics_workspace.this.workspace_id
 }
 
 output "principal_id" {
-  description = "Object ID of the identity's service principal, for role assignments."
-  value       = azurerm_user_assigned_identity.this.principal_id
-}
-
-output "client_id" {
-  description = "Client ID of the identity, for applications that authenticate with it."
-  value       = azurerm_user_assigned_identity.this.client_id
+  description = "Object ID of the system-assigned identity, or null without one."
+  value       = var.managed_identities.system_assigned ? azurerm_log_analytics_workspace.this.identity[0].principal_id : null
 }
 
 output "resource" {
-  description = "The whole `azurerm_user_assigned_identity` resource, for attributes without a dedicated output."
-  value       = azurerm_user_assigned_identity.this
+  description = "The whole `azurerm_log_analytics_workspace` resource. Sensitive, because it includes the shared keys."
+  value       = azurerm_log_analytics_workspace.this
+  sensitive   = true
+}
+
+output "table_ids" {
+  description = "IDs of the configured tables, by table name."
+  value       = { for key, table in azurerm_log_analytics_workspace_table.this : key => table.id }
+}
+
+output "data_export_rule_ids" {
+  description = "IDs of the data export rules, by the keys of `data_export_rules`."
+  value       = { for key, rule in azurerm_log_analytics_data_export_rule.this : key => rule.id }
 }
 
 output "role_assignment_ids" {
