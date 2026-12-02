@@ -15,7 +15,7 @@ output "workspace_id" {
 
 output "principal_id" {
   description = "Object ID of the system-assigned identity, or null without one."
-  value       = try(azurerm_log_analytics_workspace.this.identity[0].principal_id, null)
+  value       = var.managed_identities.system_assigned ? azurerm_log_analytics_workspace.this.identity[0].principal_id : null
 }
 
 output "resource" {

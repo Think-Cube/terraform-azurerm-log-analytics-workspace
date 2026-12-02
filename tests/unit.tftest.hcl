@@ -58,6 +58,11 @@ run "commitment_tier_and_identities" {
     condition     = azurerm_log_analytics_workspace.this.identity[0].type == "UserAssigned"
     error_message = "User-assigned identities must be attached."
   }
+
+  assert {
+    condition     = output.principal_id == null
+    error_message = "principal_id must be null without a system-assigned identity."
+  }
 }
 
 run "system_assigned_identity" {

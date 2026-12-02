@@ -46,8 +46,9 @@ variable "reservation_capacity_in_gb_per_day" {
   default     = null
 
   validation {
-    condition     = var.reservation_capacity_in_gb_per_day == null || contains([50, 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 25000, 50000], coalesce(var.reservation_capacity_in_gb_per_day, 0))
-    error_message = "reservation_capacity_in_gb_per_day must be 50, 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 25000 or 50000."
+    # azurerm accepts the 50 GB tier only from 5.12, above this module's minimum.
+    condition     = var.reservation_capacity_in_gb_per_day == null || contains([100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 25000, 50000], coalesce(var.reservation_capacity_in_gb_per_day, 0))
+    error_message = "reservation_capacity_in_gb_per_day must be 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 25000 or 50000."
   }
 
   validation {

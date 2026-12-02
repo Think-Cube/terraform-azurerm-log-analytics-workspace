@@ -106,6 +106,15 @@ resource "azurerm_management_lock" "this" {
   scope      = azurerm_log_analytics_workspace.this.id
   lock_level = var.lock.kind
   notes      = var.lock.notes
+
+  # A ReadOnly lock blocks writes to everything under the workspace, so create
+  # the lock last and remove it first.
+  depends_on = [
+    azurerm_log_analytics_workspace_table.this,
+    azurerm_log_analytics_data_export_rule.this,
+    azurerm_monitor_diagnostic_setting.this,
+    azurerm_role_assignment.this,
+  ]
 }
 
 resource "azurerm_role_assignment" "this" {
