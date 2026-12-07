@@ -34,6 +34,16 @@ output "data_export_rule_ids" {
   value       = { for key, rule in azurerm_log_analytics_data_export_rule.this : key => rule.id }
 }
 
+output "saved_search_ids" {
+  description = "IDs of the saved searches, by the keys of `saved_searches`."
+  value       = { for key, search in azurerm_log_analytics_saved_search.this : key => search.id }
+}
+
+output "solution_ids" {
+  description = "IDs of the solutions, by solution name."
+  value       = { for key, solution in azurerm_log_analytics_solution.this : key => solution.id }
+}
+
 output "role_assignment_ids" {
   description = "IDs of the role assignments, by the keys of `role_assignments`."
   value       = { for key, assignment in azurerm_role_assignment.this : key => assignment.id }

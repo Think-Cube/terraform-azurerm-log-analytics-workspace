@@ -57,6 +57,61 @@ resource "azurerm_log_analytics_data_export_rule" "this" {
   enabled                 = each.value.enabled
 }
 
+resource "azurerm_log_analytics_linked_storage_account" "this" {
+  for_each = var.linked_storage_accounts
+
+  data_source_type    = each.key
+  resource_group_name = var.resource_group_name
+  workspace_id        = azurerm_log_analytics_workspace.this.id
+  storage_account_ids = each.value
+}
+
+resource "azurerm_log_analytics_linked_service" "automation_account" {
+  count = var.linked_automation_account == null ? 0 : 1
+
+  resource_group_name = var.resource_group_name
+  workspace_id        = azurerm_log_analytics_workspace.this.id
+  read_access_id      = var.linked_automation_account.resource_id
+}
+
+resource "azurerm_log_analytics_linked_service" "cluster" {
+  count = var.linked_cluster == null ? 0 : 1
+
+  resource_group_name = var.resource_group_name
+  workspace_id        = azurerm_log_analytics_workspace.this.id
+  write_access_id     = var.linked_cluster.resource_id
+}
+
+resource "azurerm_log_analytics_saved_search" "this" {
+  for_each = var.saved_searches
+
+  name                       = coalesce(each.value.name, each.key)
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
+  category                   = each.value.category
+  display_name               = each.value.display_name
+  query                      = each.value.query
+  function_alias             = each.value.function_alias
+  function_parameters        = each.value.function_parameters
+  tags                       = each.value.tags
+}
+
+resource "azurerm_log_analytics_solution" "this" {
+  for_each = var.solutions
+
+  solution_name         = each.key
+  resource_group_name   = var.resource_group_name
+  location              = var.location
+  workspace_resource_id = azurerm_log_analytics_workspace.this.id
+  workspace_name        = azurerm_log_analytics_workspace.this.name
+  tags                  = coalesce(each.value.tags, var.tags)
+
+  plan {
+    publisher      = each.value.publisher
+    product        = coalesce(each.value.product, "OMSGallery/${each.key}")
+    promotion_code = each.value.promotion_code
+  }
+}
+
 resource "azurerm_monitor_diagnostic_setting" "this" {
   for_each = var.diagnostic_settings
 
@@ -67,12 +122,14 @@ resource "azurerm_monitor_diagnostic_setting" "this" {
   log_analytics_workspace_id = (
     each.value.workspace_resource_id == null &&
     each.value.storage_account_resource_id == null &&
-    each.value.event_hub_authorization_rule_resource_id == null
+    each.value.event_hub_authorization_rule_resource_id == null &&
+    each.value.partner_solution_resource_id == null
   ) ? azurerm_log_analytics_workspace.this.id : each.value.workspace_resource_id
   log_analytics_destination_type = each.value.log_analytics_destination_type
   storage_account_id             = each.value.storage_account_resource_id
   eventhub_authorization_rule_id = each.value.event_hub_authorization_rule_resource_id
   eventhub_name                  = each.value.event_hub_name
+  partner_solution_id            = each.value.partner_solution_resource_id
 
   dynamic "enabled_log" {
     for_each = each.value.log_categories
@@ -112,6 +169,11 @@ resource "azurerm_management_lock" "this" {
   depends_on = [
     azurerm_log_analytics_workspace_table.this,
     azurerm_log_analytics_data_export_rule.this,
+    azurerm_log_analytics_linked_storage_account.this,
+    azurerm_log_analytics_linked_service.automation_account,
+    azurerm_log_analytics_linked_service.cluster,
+    azurerm_log_analytics_saved_search.this,
+    azurerm_log_analytics_solution.this,
     azurerm_monitor_diagnostic_setting.this,
     azurerm_role_assignment.this,
   ]

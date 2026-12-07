@@ -201,6 +201,73 @@ variable "data_export_rules" {
   }
 }
 
+variable "linked_storage_accounts" {
+  description = "Storage accounts of your own for workspace data, keyed by data source type: `CustomLogs`, `AzureWatson`, `Query` (saved queries, needed with `cmk_for_query_forced`), `Alerts` or `Ingestion`. Each value is a set of storage account IDs."
+  type        = map(set(string))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for type in keys(var.linked_storage_accounts) : contains(["CustomLogs", "AzureWatson", "Query", "Alerts", "Ingestion"], type)])
+    error_message = "A linked storage account key must be CustomLogs, AzureWatson, Query, Alerts or Ingestion."
+  }
+}
+
+# Objects rather than bare IDs, so whether a link exists is known at plan time
+# even when the ID comes from a resource created in the same run.
+variable "linked_automation_account" {
+  description = "Automation account to link to the workspace, for Update Management and Change Tracking: `resource_id` of the account."
+  type = object({
+    resource_id = string
+  })
+  default = null
+}
+
+variable "linked_cluster" {
+  description = "Dedicated Log Analytics cluster to link the workspace to, for customer-managed keys or commitment tiers shared across workspaces: `resource_id` of the cluster. Set `sku` to `LACluster` once linked."
+  type = object({
+    resource_id = string
+  })
+  default = null
+}
+
+variable "saved_searches" {
+  description = <<-EOT
+    Saved searches and functions in the workspace, keyed by any name that stays stable:
+    - `category`, `display_name` and `query`.
+    - `function_alias`: makes the search a function callable by this alias in queries; `function_parameters` such as `["start:datetime", "end:datetime"]`.
+    - `name`: defaults to the key. `tags`.
+  EOT
+  type = map(object({
+    category            = string
+    display_name        = string
+    query               = string
+    name                = optional(string)
+    function_alias      = optional(string)
+    function_parameters = optional(list(string))
+    tags                = optional(map(string))
+  }))
+  default  = {}
+  nullable = false
+}
+
+variable "solutions" {
+  description = <<-EOT
+    Log Analytics solutions, keyed by solution name such as `SecurityInsights` or `ContainerInsights`:
+    - `publisher`: defaults to `Microsoft`.
+    - `product`: defaults to `OMSGallery/<solution name>`.
+    - `promotion_code` and `tags`.
+  EOT
+  type = map(object({
+    publisher      = optional(string, "Microsoft")
+    product        = optional(string)
+    promotion_code = optional(string)
+    tags           = optional(map(string))
+  }))
+  default  = {}
+  nullable = false
+}
+
 variable "managed_identities" {
   description = <<-EOT
     Managed identity of the workspace, used for example for customer-managed keys. A workspace takes one type, not both:
@@ -224,7 +291,7 @@ variable "diagnostic_settings" {
   description = <<-EOT
     Diagnostic settings of the workspace, keyed by any name that stays stable:
     - `name`: setting name; defaults to `diag-<key>`.
-    - `workspace_resource_id`, `storage_account_resource_id`, `event_hub_authorization_rule_resource_id`, `event_hub_name`: destinations. Without any destination, the logs go to this workspace.
+    - `workspace_resource_id`, `storage_account_resource_id`, `event_hub_authorization_rule_resource_id`, `event_hub_name`, `partner_solution_resource_id`: destinations. Without any destination, the logs go to this workspace.
     - `log_categories`: log categories such as `Audit`; when empty, `log_groups` is used.
     - `log_groups`: log category groups; defaults to `allLogs`.
     - `metric_categories`: defaults to `AllMetrics`.
@@ -236,6 +303,7 @@ variable "diagnostic_settings" {
     storage_account_resource_id              = optional(string)
     event_hub_authorization_rule_resource_id = optional(string)
     event_hub_name                           = optional(string)
+    partner_solution_resource_id             = optional(string)
     log_categories                           = optional(set(string), [])
     log_groups                               = optional(set(string), ["allLogs"])
     metric_categories                        = optional(set(string), ["AllMetrics"])
