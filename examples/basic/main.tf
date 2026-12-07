@@ -14,7 +14,7 @@ provider "azurerm" {
 }
 
 module "resource_group" {
-  source = "git::https://github.com/Think-Cube/terraform-azurerm-resource-group.git?ref=v1.0.0"
+  source = "git::https://github.com/Think-Cube/terraform-azurerm-resource-group.git?ref=v1.0.1"
 
   name     = "rg-monitoring-weu"
   location = var.location
