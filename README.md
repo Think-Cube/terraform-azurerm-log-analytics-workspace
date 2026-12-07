@@ -59,7 +59,7 @@ Per-table settings are the main cost control in larger environments. The Basic p
 
 ### Linked resources, saved searches and solutions
 
-`linked_storage_accounts` keeps custom logs, saved queries or alerts in storage accounts of your own, which `cmk_for_query_forced` requires. `linked_automation_account_id` connects an Automation account for Update Management and Change Tracking, and `linked_cluster_id` a dedicated cluster for customer-managed keys. `saved_searches` stores queries and functions, and `solutions` adds solutions such as `SecurityInsights`.
+`linked_storage_accounts` keeps custom logs, saved queries or alerts in storage accounts of your own, which `cmk_for_query_forced` requires. `linked_automation_account` connects an Automation account for Update Management and Change Tracking, and `linked_cluster` a dedicated cluster for customer-managed keys. `saved_searches` stores queries and functions, and `solutions` adds solutions such as `SecurityInsights`.
 
 Private access through an Azure Monitor Private Link Scope is a separate resource and belongs in its own module.
 
@@ -127,8 +127,8 @@ Pull requests also run TFLint with the azurerm ruleset, a Trivy misconfiguration
 | immediate_data_purge_on_30_days_enabled | Purge data immediately after 30 days instead of keeping it until it is removed in the background. Only with the default 30-day retention. | `bool` | `null` | no |
 | internet_ingestion_access_type | Public network access for ingestion: `Enabled`, `Disabled` (only through Azure Monitor Private Link Scope) or `SecuredByPerimeter`. | `string` | `"Enabled"` | no |
 | internet_query_access_type | Public network access for queries: `Enabled`, `Disabled` (only through Azure Monitor Private Link Scope) or `SecuredByPerimeter`. | `string` | `"Enabled"` | no |
-| linked_automation_account_id | ID of an Automation account to link to the workspace, for Update Management and Change Tracking. | `string` | `null` | no |
-| linked_cluster_id | ID of a dedicated Log Analytics cluster to link the workspace to, for customer-managed keys or commitment tiers shared across workspaces. Set `sku` to `LACluster` once linked. | `string` | `null` | no |
+| linked_automation_account | Automation account to link to the workspace, for Update Management and Change Tracking: `resource_id` of the account. | <pre>object({<br/>    resource_id = string<br/>  })</pre> | `null` | no |
+| linked_cluster | Dedicated Log Analytics cluster to link the workspace to, for customer-managed keys or commitment tiers shared across workspaces: `resource_id` of the cluster. Set `sku` to `LACluster` once linked. | <pre>object({<br/>    resource_id = string<br/>  })</pre> | `null` | no |
 | linked_storage_accounts | Storage accounts of your own for workspace data, keyed by data source type: `CustomLogs`, `AzureWatson`, `Query` (saved queries, needed with `cmk_for_query_forced`), `Alerts` or `Ingestion`. Each value is a set of storage account IDs. | `map(set(string))` | `{}` | no |
 | local_authentication_enabled | Allow the workspace's shared keys besides Microsoft Entra ID. Off by default: the Azure Monitor Agent and diagnostic settings use Entra ID; only legacy agents need keys. | `bool` | `false` | no |
 | lock | Management lock on the workspace:<br/>- `kind`: `CanNotDelete` or `ReadOnly`.<br/>- `name`: lock name; defaults to `lock-<kind>`.<br/>- `notes`: why the lock exists. | <pre>object({<br/>    kind  = string<br/>    name  = optional(string)<br/>    notes = optional(string)<br/>  })</pre> | `null` | no |

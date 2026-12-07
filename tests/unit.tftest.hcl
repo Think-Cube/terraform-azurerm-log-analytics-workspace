@@ -202,7 +202,7 @@ run "linked_resources_searches_and_solutions" {
     linked_storage_accounts = {
       Query = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Storage/storageAccounts/stqueries"]
     }
-    linked_automation_account_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Automation/automationAccounts/aa-test"
+    linked_automation_account = { resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Automation/automationAccounts/aa-test" }
     saved_searches = {
       failed-signins = {
         category       = "Security"

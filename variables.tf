@@ -213,16 +213,22 @@ variable "linked_storage_accounts" {
   }
 }
 
-variable "linked_automation_account_id" {
-  description = "ID of an Automation account to link to the workspace, for Update Management and Change Tracking."
-  type        = string
-  default     = null
+# Objects rather than bare IDs, so whether a link exists is known at plan time
+# even when the ID comes from a resource created in the same run.
+variable "linked_automation_account" {
+  description = "Automation account to link to the workspace, for Update Management and Change Tracking: `resource_id` of the account."
+  type = object({
+    resource_id = string
+  })
+  default = null
 }
 
-variable "linked_cluster_id" {
-  description = "ID of a dedicated Log Analytics cluster to link the workspace to, for customer-managed keys or commitment tiers shared across workspaces. Set `sku` to `LACluster` once linked."
-  type        = string
-  default     = null
+variable "linked_cluster" {
+  description = "Dedicated Log Analytics cluster to link the workspace to, for customer-managed keys or commitment tiers shared across workspaces: `resource_id` of the cluster. Set `sku` to `LACluster` once linked."
+  type = object({
+    resource_id = string
+  })
+  default = null
 }
 
 variable "saved_searches" {

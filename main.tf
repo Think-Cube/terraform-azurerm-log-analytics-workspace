@@ -67,19 +67,19 @@ resource "azurerm_log_analytics_linked_storage_account" "this" {
 }
 
 resource "azurerm_log_analytics_linked_service" "automation_account" {
-  count = var.linked_automation_account_id == null ? 0 : 1
+  count = var.linked_automation_account == null ? 0 : 1
 
   resource_group_name = var.resource_group_name
   workspace_id        = azurerm_log_analytics_workspace.this.id
-  read_access_id      = var.linked_automation_account_id
+  read_access_id      = var.linked_automation_account.resource_id
 }
 
 resource "azurerm_log_analytics_linked_service" "cluster" {
-  count = var.linked_cluster_id == null ? 0 : 1
+  count = var.linked_cluster == null ? 0 : 1
 
   resource_group_name = var.resource_group_name
   workspace_id        = azurerm_log_analytics_workspace.this.id
-  write_access_id     = var.linked_cluster_id
+  write_access_id     = var.linked_cluster.resource_id
 }
 
 resource "azurerm_log_analytics_saved_search" "this" {
