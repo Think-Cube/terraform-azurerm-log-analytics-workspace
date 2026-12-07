@@ -195,6 +195,61 @@ run "rejects_purge_with_longer_retention" {
   expect_failures = [var.immediate_data_purge_on_30_days_enabled]
 }
 
+run "linked_resources_searches_and_solutions" {
+  command = plan
+
+  variables {
+    linked_storage_accounts = {
+      Query = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Storage/storageAccounts/stqueries"]
+    }
+    linked_automation_account_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Automation/automationAccounts/aa-test"
+    saved_searches = {
+      failed-signins = {
+        category       = "Security"
+        display_name   = "Failed sign-ins"
+        query          = "SigninLogs | where ResultType != 0"
+        function_alias = "FailedSignins"
+      }
+    }
+    solutions = {
+      SecurityInsights = {}
+    }
+    diagnostic_settings = {
+      partner = { partner_solution_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Datadog/monitors/dd-test" }
+    }
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_linked_storage_account.this["Query"].data_source_type == "Query" && length(azurerm_log_analytics_linked_service.automation_account) == 1 && length(azurerm_log_analytics_linked_service.cluster) == 0
+    error_message = "The linked storage account and Automation account must be created."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_saved_search.this["failed-signins"].name == "failed-signins" && azurerm_log_analytics_saved_search.this["failed-signins"].function_alias == "FailedSignins"
+    error_message = "A saved search must be named after its key and keep its function alias."
+  }
+
+  assert {
+    condition     = azurerm_log_analytics_solution.this["SecurityInsights"].plan[0].product == "OMSGallery/SecurityInsights" && azurerm_log_analytics_solution.this["SecurityInsights"].plan[0].publisher == "Microsoft"
+    error_message = "A solution must default to the Microsoft gallery product of its name."
+  }
+
+  assert {
+    condition     = azurerm_monitor_diagnostic_setting.this["partner"].log_analytics_workspace_id == null && azurerm_monitor_diagnostic_setting.this["partner"].partner_solution_id != null
+    error_message = "A setting with a partner solution must not also send the logs to the workspace."
+  }
+}
+
+run "rejects_invalid_linked_storage_type" {
+  command = plan
+
+  variables {
+    linked_storage_accounts = { Logs = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test-weu/providers/Microsoft.Storage/storageAccounts/st"] }
+  }
+
+  expect_failures = [var.linked_storage_accounts]
+}
+
 run "rejects_invalid_name" {
   command = plan
 
