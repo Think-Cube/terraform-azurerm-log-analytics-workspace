@@ -15,4 +15,4 @@ jobs:
   module:
     permissions:
       contents: read
-    uses: Think-Cube/workflows/.github/workflows/terraform-module.yml@v1.4.0
+    uses: Think-Cube/workflows/.github/workflows/terraform-module.yml@v1.5.0
